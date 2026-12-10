@@ -1,0 +1,3 @@
+{
+  "crons": [{ "path": "/internal/recover", "schedule": "0 4 * * *" }]
+}
