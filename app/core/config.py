@@ -17,7 +17,6 @@ class Settings(BaseSettings):
     DATABASE_URL: SecretStr = Field(min_length=1)
     WEBHOOK_SECRET: SecretStr = Field(min_length=16, max_length=256)
     CRON_SECRET: SecretStr = Field(min_length=16)
-    ALLOWED_TELEGRAM_IDS: frozenset[int] = frozenset()
 
 
 @cache

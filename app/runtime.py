@@ -1,3 +1,4 @@
+import logging
 from uuid import UUID
 
 from vercel.queue import send
@@ -6,6 +7,10 @@ from app.bot.bootstrap import create_bot
 from app.core.config import get_settings
 from app.services.jobs import JobService
 from app.services.store import JobStore, Work
+
+
+logging.basicConfig(format="%(levelname)s %(name)s %(message)s")
+logging.getLogger("app").setLevel(logging.INFO)
 
 
 async def publish(kind: Work, job_id: UUID) -> None:

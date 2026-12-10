@@ -9,6 +9,6 @@ def create_bot() -> Bot:
 
 
 def create_dispatcher() -> Dispatcher:
-    dispatcher = Dispatcher()
+    dispatcher = Dispatcher(disable_fsm=True)
     dispatcher.include_router(create_commands_router())
     return dispatcher

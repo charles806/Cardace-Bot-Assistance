@@ -36,6 +36,9 @@ class JobService:
             await self.publish(Work.RUN, job_id)
         return job_id
 
+    async def status(self, job_id: UUID, owner_id: int) -> str | None:
+        return await self.store.status(job_id, owner_id)
+
     async def run(self, job_id: UUID) -> None:
         claim = await self.store.claim(job_id)
         if claim.attempt is None:
