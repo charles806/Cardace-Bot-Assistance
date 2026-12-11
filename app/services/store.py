@@ -47,6 +47,13 @@ class JobStore:
                 row = await cursor.fetchone()
             return as_job(row) if row else None
 
+    async def list_jobs(self) -> list[Job]:
+        async with await self.connect() as connection:
+            cursor = await connection.execute(
+                "SELECT * FROM jobs WHERE owner_id = %s ORDER BY created_at, id", (self.owner_id,),
+            )
+            return [as_job(row) for row in await cursor.fetchall()]
+
     async def get(self, job_id: UUID) -> Job | None:
         async with await self.connect() as connection:
             cursor = await connection.execute("SELECT * FROM jobs WHERE id = %s AND owner_id = %s", (job_id, self.owner_id))

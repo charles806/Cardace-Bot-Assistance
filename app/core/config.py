@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     OTP_EXPIRY_MINUTES: int = Field(default=10, ge=1, le=1440)
     NETWORK_ALLOCATION_ENABLED: bool = False
     WEBHOOK_SECRET: SecretStr | None = None
+    GMAIL_CLIENT_ID: str | None = None
+    GMAIL_CLIENT_SECRET: SecretStr | None = None
+    GMAIL_REDIRECT_URI: str | None = None
+    GMAIL_TOKEN_FILE: Path = Path(".gmail_oauth_tokens.json")
 
     @field_validator("WEBHOOK_SECRET")
     @classmethod

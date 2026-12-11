@@ -142,6 +142,15 @@ class EmailStore:
                 row = await cursor.fetchone()
             return as_message(row)
 
+    async def claim_message(self, message_id: str) -> bool:
+        """Atomically claim a message for processing: only the first caller wins."""
+        async with await self.connect() as connection:
+            cursor = await connection.execute(
+                "UPDATE email_messages SET processed = true WHERE id = %s AND NOT processed RETURNING id",
+                (message_id,),
+            )
+            return cursor.fetchone() is not None
+
     async def get_message(self, account_id: str, provider_message_id: str) -> dict[str, Any] | None:
         async with await self.connect() as connection:
             cursor = await connection.execute(
@@ -158,6 +167,16 @@ class EmailStore:
                 "UPDATE email_messages SET processed = true WHERE id = %s AND NOT processed", (message_id,),
             )
             return cursor.rowcount == 1
+
+    async def expire_otps(self, account_id: str, recipient: str) -> int:
+        """Mark stale pending OTP rows as expired so a new OTP can be recorded."""
+        async with await self.connect() as connection:
+            cursor = await connection.execute(
+                """UPDATE otp_records SET status = 'expired'
+                   WHERE account_id = %s AND recipient = %s AND status = 'pending' AND expires_at <= now()""",
+                (account_id, recipient),
+            )
+            return cursor.rowcount
 
     async def record_otp(self, account_id: str, message_id: str | None, otp_hash: str,
                          expires_at: datetime, sender: str | None = None, subject: str | None = None,
@@ -191,3 +210,18 @@ class EmailStore:
                 "UPDATE otp_records SET status = 'used' WHERE id = %s AND status = 'pending'", (otp_id,),
             )
             return cursor.rowcount == 1
+
+    async def delete_account(self, account_id: str) -> bool:
+        async with await self.connect() as connection:
+            cursor = await connection.execute(
+                "DELETE FROM email_accounts WHERE id = %s RETURNING id", (account_id,),
+            )
+            return cursor.fetchone() is not None
+
+    async def delete_alias(self, account_id: str, alias: str) -> bool:
+        async with await self.connect() as connection:
+            cursor = await connection.execute(
+                "DELETE FROM email_aliases WHERE account_id = %s AND alias = %s RETURNING id",
+                (account_id, alias),
+            )
+            return cursor.fetchone() is not None

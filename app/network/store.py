@@ -73,10 +73,10 @@ class NetworkStore:
                 raise NetworkLimitExceeded(f"maximum {self.max_emails_per_ip} email addresses per IP allocation")
             cursor = await connection.execute(
                 """INSERT INTO email_ip_assignments (id, allocation_id, email_id)
-                   SELECT na.id, %s, %s FROM network_allocations na WHERE na.public_ip = %s
+                   SELECT %s, na.id, %s FROM network_allocations na WHERE na.public_ip = %s
                    ON CONFLICT DO NOTHING
                    RETURNING id, allocation_id, email_id""",
-                (email_id, email_id, public_ip),
+                (str(uuid.uuid4()), email_id, public_ip),
             )
             row = await cursor.fetchone()
             if row is None:

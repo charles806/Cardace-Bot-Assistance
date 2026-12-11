@@ -3,7 +3,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 import httpx
 
@@ -32,10 +32,12 @@ class EmailProvider(ABC):
 
 
 class GmailProvider(EmailProvider):
-    def __init__(self, access_token: str, *, http_client: httpx.AsyncClient | None = None, timeout: float = 10.0):
+    def __init__(self, access_token: str, *, http_client: httpx.AsyncClient | None = None, timeout: float = 10.0,
+                 refresh: Callable[[], Awaitable[dict]] | None = None):
         self._token = access_token
         self._http = http_client
         self._timeout = timeout
+        self._refresh = refresh
 
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self._token}"}
@@ -85,7 +87,10 @@ class GmailProvider(EmailProvider):
                 await client.aclose()
 
     async def refresh_credentials(self) -> None:
-        raise NotImplementedError("OAuth refresh handled by credential store")
+        if self._refresh is None:
+            raise NotImplementedError("OAuth refresh handler is not configured")
+        tokens = await self._refresh()
+        self._token = tokens["access_token"]
 
 
 class OutlookProvider(EmailProvider):

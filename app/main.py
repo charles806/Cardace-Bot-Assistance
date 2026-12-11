@@ -11,7 +11,7 @@ from app.api.routes import router
 from app.bot.bootstrap import create_bot
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
-from app.runtime import create_email_manager, run_dispatcher
+from app.runtime import create_email_manager, create_gmail_credential_store, create_network_manager, run_dispatcher
 
 
 logger = logging.getLogger("app.main")
@@ -22,11 +22,17 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     configure_logging()
     config = get_settings()
     config.webhook_secret()
-    async with create_bot(config) as bot, run_dispatcher(config, bot) as dispatcher:
+    credential_store = create_gmail_credential_store(config)
+    email_manager = create_email_manager(config, credential_store=credential_store)
+    network_manager = create_network_manager(config)
+    async with create_bot(config) as bot, run_dispatcher(
+        config, bot, email_manager=email_manager, network_manager=network_manager,
+    ) as dispatcher:
         application.state.config = config
         application.state.bot = bot
         application.state.dispatcher = dispatcher
-        application.state.email_manager = create_email_manager(config)
+        application.state.email_manager = email_manager
+        application.state.network_manager = network_manager
         yield
 
 

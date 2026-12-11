@@ -77,6 +77,13 @@ class FakeStore:
         self.messages[key] = row
         return row
 
+    async def claim_message(self, message_id):
+        for row in self.messages.values():
+            if row["id"] == message_id and not row["processed"]:
+                row["processed"] = True
+                return True
+        return False
+
     async def mark_message_processed(self, message_id):
         for row in self.messages.values():
             if row["id"] == message_id:
@@ -89,6 +96,15 @@ class FakeStore:
             if row["account_id"] == account_id and row["recipient"] == recipient and row["status"] == "pending":
                 return row
         return None
+
+
+    async def expire_otps(self, account_id, recipient):
+        now = datetime.now(timezone.utc)
+        for row in self.otp_records.values():
+            if (row["account_id"] == account_id and row["recipient"] == recipient
+                    and row["status"] == "pending" and row["expires_at"] is not None
+                    and row["expires_at"] <= now):
+                row["status"] = "expired"
 
     async def record_otp(self, account_id, message_id, otp_hash_value, expires_at, sender=None, subject=None, recipient=None):
         row = {"id": self._uid(), "account_id": account_id, "message_id": message_id,

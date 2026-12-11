@@ -2,7 +2,7 @@ import logging
 from collections.abc import Callable
 from uuid import UUID
 
-from app.services.models import Job
+from app.services.models import Job, JobStatus
 from app.services.store import JobStore
 
 
@@ -30,3 +30,7 @@ class JobService:
     async def status(self, job_id: UUID, actor_id: int) -> Job | None:
         self._authorize(actor_id)
         return await self._store.get(job_id)
+
+    async def list_jobs(self, actor_id: int) -> list[Job]:
+        self._authorize(actor_id)
+        return await self._store.list_jobs()
