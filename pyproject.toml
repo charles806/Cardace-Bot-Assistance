@@ -9,7 +9,6 @@ dependencies = [
     "pydantic>=2,<3",
     "pydantic-settings>=2,<3",
     "uvicorn>=0.35,<1",
-    "vercel-queue==0.11.2",
 ]
 
 [build-system]
@@ -18,9 +17,3 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["app*"]
-
-[tool.vercel]
-entrypoint = "app.main:app"
-
-[[tool.vercel.subscribers]]
-entrypoint = "app.workers"

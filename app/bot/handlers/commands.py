@@ -1,7 +1,6 @@
 from uuid import UUID
 
 from aiogram import Router
-from aiogram.enums import ChatType
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.methods import SendMessage
 from aiogram.types import Message, Update
@@ -26,36 +25,23 @@ async def help_command(message: Message) -> SendMessage:
     )
 
 
-def private_owner(message: Message) -> int | None:
-    actor = message.from_user
-    if message.chat.type == ChatType.PRIVATE and actor is not None and actor.id == message.chat.id:
-        return actor.id
-    return None
-
-
 async def run_command(message: Message, command: CommandObject, event_update: Update,
-                      jobs: JobService) -> SendMessage:
-    owner_id = private_owner(message)
-    if owner_id is None:
-        return message.answer("Message me privately to run a job.")
+                      jobs: JobService, actor_id: int) -> SendMessage:
     if command.args != "demo":
         return message.answer("Usage: /run demo")
-    job_id = await jobs.submit(event_update.update_id, owner_id)
+    job_id = await jobs.submit(event_update.update_id, actor_id)
     if job_id is None:
         return message.answer("This update cannot be accepted.")
     return message.answer(f"Job {job_id} accepted.\nCheck: /status {job_id}")
 
 
-async def status_command(message: Message, command: CommandObject, jobs: JobService) -> SendMessage:
-    owner_id = private_owner(message)
-    if owner_id is None:
-        return message.answer("Message me privately to check your job.")
+async def status_command(message: Message, command: CommandObject, jobs: JobService, actor_id: int) -> SendMessage:
     try:
         job_id = UUID(command.args or "")
     except ValueError:
         return message.answer("Usage: /status <id>")
-    status = await jobs.status(job_id, owner_id)
-    return message.answer(f"Job {job_id}: {status}" if status else "Job not found.")
+    job = await jobs.status(job_id, actor_id)
+    return message.answer(f"Job {job_id}: {job.summary}" if job else "Job not found.")
 
 
 def create_commands_router() -> Router:
