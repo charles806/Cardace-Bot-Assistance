@@ -11,6 +11,7 @@ from app.email.providers import GmailProvider
 from app.services.jobs import JobService
 from app.services.store import JobStore
 from app.workers import JobExecutor
+from app.services.cardace_registration import CardAceRegistrationService
 
 
 def provider_factory(spec: dict) -> GmailProvider:
