@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     GMAIL_CLIENT_SECRET: SecretStr | None = None
     GMAIL_REDIRECT_URI: str | None = None
     GMAIL_TOKEN_FILE: Path = Path(".gmail_oauth_tokens.json")
+    CARDACE_REFERRAL_CODE: SecretStr | None = None
 
     @field_validator("WEBHOOK_SECRET")
     @classmethod
