@@ -46,7 +46,12 @@ async def readiness(request: Request) -> Response:
     except Exception as error:
         logger.error("readiness_failed", extra={"error_type": type(error).__name__})
         return JSONResponse({"ok": False, "reason": "database_unavailable"}, status_code=503)
-    return JSONResponse({"ok": True})
+
+    oauth_ready, oauth_reason = email_manager.oauth_ready()
+    payload: dict[str, object] = {"ok": True}
+    if not oauth_ready:
+        payload["gmail_oauth"] = oauth_reason
+    return JSONResponse(payload)
 
 
 @router.get("/gmail/oauth/callback")
