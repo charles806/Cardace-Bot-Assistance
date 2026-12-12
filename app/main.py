@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -11,15 +12,33 @@ from app.api.routes import router
 from app.bot.bootstrap import create_bot
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
-from app.runtime import create_email_manager, create_gmail_credential_store, create_network_manager, run_dispatcher
-
+from app.runtime import (
+    create_email_manager,
+    create_gmail_credential_store,
+    create_network_manager,
+    run_dispatcher,
+)
 
 logger = logging.getLogger("app.main")
+
+
+def _running_serverless() -> bool:
+    mode = os.getenv("APP_MODE", "auto").lower()
+    if mode == "serverless":
+        return True
+    if mode == "worker":
+        return False
+    return bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
 
 
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     configure_logging()
+    if _running_serverless():
+        logger.info("serverless_startup")
+        yield
+        return
+
     config = get_settings()
     config.webhook_secret()
     credential_store = create_gmail_credential_store(config)
@@ -46,7 +65,9 @@ async def poll(config: Settings) -> int:
             logger.error("polling_blocked_by_active_webhook")
             return 1
         async with run_dispatcher(config, bot) as dispatcher:
-            await dispatcher.start_polling(bot, allowed_updates=["message"], handle_as_tasks=False, close_bot_session=False)
+            await dispatcher.start_polling(
+                bot, allowed_updates=["message"], handle_as_tasks=False, close_bot_session=False
+            )
     return 0
 
 
@@ -64,7 +85,7 @@ def main() -> int:
 
         uvicorn.run(app, host="127.0.0.1", port=8000, log_config=None, access_log=False)
     except ValidationError as error:
-        fields = [detail['loc'][0] for detail in error.errors(include_input=False) if detail['loc']]
+        fields = [detail["loc"][0] for detail in error.errors(include_input=False) if detail["loc"]]
         logger.error("configuration_invalid", extra={"settings": [field for field in fields if field in Settings.model_fields]})
         return 1
     except Exception as error:
