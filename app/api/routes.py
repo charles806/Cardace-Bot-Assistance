@@ -35,11 +35,17 @@ async def health() -> dict[str, object]:
 @router.get("/readyz")
 async def readiness(request: Request) -> Response:
     state = request.app.state
+    reason = getattr(state, "startup_error", None)
+    if reason:
+        return JSONResponse({"ok": False, "reason": reason}, status_code=503)
+    email_manager = getattr(state, "email_manager", None)
+    if email_manager is None:
+        return JSONResponse({"ok": False, "reason": "startup_incomplete"}, status_code=503)
     try:
-        await state.email_manager.store.ping()
+        await email_manager.store.ping()
     except Exception as error:
         logger.error("readiness_failed", extra={"error_type": type(error).__name__})
-        return JSONResponse({"ok": False}, status_code=503)
+        return JSONResponse({"ok": False, "reason": "database_unavailable"}, status_code=503)
     return JSONResponse({"ok": True})
 
 
@@ -47,6 +53,13 @@ async def readiness(request: Request) -> Response:
 async def gmail_oauth_callback(request: Request) -> Response:
     state = request.app.state
     params = request.query_params
+
+    if getattr(state, "startup_error", None) or getattr(state, "email_manager", None) is None:
+        return HTMLResponse(
+            "<h3>Gmail connection is not available.</h3>"
+            "<p>The server is still starting or is misconfigured.</p>",
+            status_code=503,
+        )
 
     if params.get("error"):
         return HTMLResponse(
@@ -126,6 +139,8 @@ async def gmail_oauth_callback(request: Request) -> Response:
 @router.post("/telegram/webhook")
 async def telegram_webhook(request: Request) -> Response:
     state = request.app.state
+    if getattr(state, "startup_error", None) or getattr(state, "config", None) is None:
+        raise HTTPException(503, "Service is starting")
     authenticate(request.headers.get("X-Telegram-Bot-Api-Secret-Token"), state.config.webhook_secret())
     try:
         update = Update.model_validate_json(await request.body())

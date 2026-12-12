@@ -2,9 +2,11 @@ import argparse
 import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
+from psycopg import OperationalError
+from psycopg.errors import UndefinedTable
 from pydantic import ValidationError
 
 from app.api.routes import router
@@ -17,22 +19,62 @@ from app.runtime import create_email_manager, create_network_manager, run_dispat
 logger = logging.getLogger("app.main")
 
 
+def startup_reason(error: Exception) -> str:
+    """Return a coarse, non-sensitive reason for a failed startup."""
+    if isinstance(error, UndefinedTable):
+        return "schema_missing"
+    if isinstance(error, OperationalError):
+        return "database_unavailable"
+    if isinstance(error, (ValidationError, ValueError)):
+        return "config_invalid"
+    return "startup_failed"
+
+
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     configure_logging()
-    config = get_settings()
-    config.webhook_secret()
-    email_manager = create_email_manager(config)
-    network_manager = create_network_manager(config)
-    async with create_bot(config) as bot, run_dispatcher(
-        config, bot, email_manager=email_manager, network_manager=network_manager,
-    ) as dispatcher:
-        application.state.config = config
-        application.state.bot = bot
-        application.state.dispatcher = dispatcher
-        application.state.email_manager = email_manager
-        application.state.network_manager = network_manager
+    application.state.startup_error = None
+
+    stack = AsyncExitStack()
+    try:
+        config = get_settings()
+        config.webhook_secret()
+        email_manager = create_email_manager(config)
+        network_manager = create_network_manager(config)
+        bot = await stack.enter_async_context(create_bot(config))
+        dispatcher = await stack.enter_async_context(
+            run_dispatcher(
+                config,
+                bot,
+                email_manager=email_manager,
+                network_manager=network_manager,
+            )
+        )
+    except Exception as error:
+        try:
+            await stack.aclose()
+        except Exception:
+            pass
+        reason = startup_reason(error)
+        application.state.startup_error = reason
+        logger.error(
+            "startup_failed",
+            extra={"reason": reason, "error_type": type(error).__name__},
+        )
+        # Keep the app importable so /healthz and /readyz can report the
+        # failure instead of returning an opaque platform 500.
         yield
+        return
+
+    application.state.config = config
+    application.state.bot = bot
+    application.state.dispatcher = dispatcher
+    application.state.email_manager = email_manager
+    application.state.network_manager = network_manager
+    try:
+        yield
+    finally:
+        await stack.aclose()
 
 
 app = FastAPI(title="CardAce", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
