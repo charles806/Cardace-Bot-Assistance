@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     GMAIL_CLIENT_ID: str | None = None
     GMAIL_CLIENT_SECRET: SecretStr | None = None
     GMAIL_REDIRECT_URI: str | None = None
-    GMAIL_TOKEN_FILE: Path = Path(".gmail_oauth_tokens.json")
+    GMAIL_TOKEN_ENCRYPTION_KEY: SecretStr | None = None
     CARDACE_REFERRAL_CODE: SecretStr | None = None
 
     @field_validator("WEBHOOK_SECRET")
@@ -35,6 +35,15 @@ class Settings(BaseSettings):
     def validate_webhook_secret(cls, value: SecretStr | None) -> SecretStr | None:
         if value is not None and not fullmatch(r"[A-Za-z0-9_-]{16,256}", value.get_secret_value()):
             raise ValueError("Invalid webhook secret format")
+        return value
+
+    @field_validator("GMAIL_REDIRECT_URI")
+    @classmethod
+    def validate_gmail_redirect_uri(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not fullmatch(r"https?://[^\s]+", value):
+            raise ValueError("Invalid GMAIL_REDIRECT_URI")
         return value
 
     @field_validator("DATABASE_URL")

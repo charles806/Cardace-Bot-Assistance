@@ -11,7 +11,7 @@ from app.api.routes import router
 from app.bot.bootstrap import create_bot
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
-from app.runtime import create_email_manager, create_gmail_credential_store, create_network_manager, run_dispatcher
+from app.runtime import create_email_manager, create_network_manager, run_dispatcher
 
 
 logger = logging.getLogger("app.main")
@@ -22,8 +22,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     configure_logging()
     config = get_settings()
     config.webhook_secret()
-    credential_store = create_gmail_credential_store(config)
-    email_manager = create_email_manager(config, credential_store=credential_store)
+    email_manager = create_email_manager(config)
     network_manager = create_network_manager(config)
     async with create_bot(config) as bot, run_dispatcher(
         config, bot, email_manager=email_manager, network_manager=network_manager,
@@ -45,7 +44,7 @@ async def poll(config: Settings) -> int:
         if (await bot.get_webhook_info(request_timeout=10)).url:
             logger.error("polling_blocked_by_active_webhook")
             return 1
-        async with run_dispatcher(config, bot) as dispatcher:
+        async with run_dispatcher(config, bot, serverless=False) as dispatcher:
             await dispatcher.start_polling(bot, allowed_updates=["message"], handle_as_tasks=False, close_bot_session=False)
     return 0
 

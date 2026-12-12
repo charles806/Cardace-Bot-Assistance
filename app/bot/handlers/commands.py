@@ -7,6 +7,7 @@ from aiogram.methods import SendMessage
 from aiogram.types import Message, Update
 
 from app.email.account_manager import AccountManager
+from app.email.oauth import OAuthNotConfigured
 from app.services.cardace_registration import CardAceRegistrationService
 from app.services.jobs import JobService
 
@@ -137,6 +138,26 @@ async def email_status_command(message: Message, email_manager: AccountManager) 
     ))
 
 
+async def email_connect_command(message: Message, command: CommandObject, email_manager: AccountManager) -> SendMessage:
+    ref = (command.args or "").strip()
+    if not ref:
+        return message.answer("Usage: /email_connect <address>")
+    try:
+        url = await email_manager.begin_gmail_oauth(ref)
+    except OAuthNotConfigured:
+        return message.answer(
+            "Gmail OAuth is not configured on the server. "
+            "Ask the owner to set the Gmail environment variables."
+        )
+    except LookupError as error:
+        return message.answer(f"Error: {error}")
+    except ValueError as error:
+        return message.answer(f"Error: {error}")
+    return message.answer(
+        f"Open this link to connect {ref} (valid for 10 minutes):\n{url}"
+    )
+
+
 async def otp_command(message: Message, command: CommandObject, email_manager: AccountManager) -> SendMessage:
     ref = (command.args or "").strip()
     if not ref:
@@ -238,6 +259,7 @@ def create_commands_router() -> Router:
     router.message.register(alias_add_command, Command("alias_add"))
     router.message.register(alias_del_command, Command("alias_del"))
     router.message.register(email_status_command, Command("email_status"))
+    router.message.register(email_connect_command, Command("email_connect"))
     router.message.register(otp_command, Command("otp"))
     router.message.register(register_test_command, Command("register_test"))
     router.message.register(registration_status_command, Command("registration_status"))

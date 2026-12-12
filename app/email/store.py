@@ -21,6 +21,10 @@ def as_otp(row: DictRow) -> dict[str, Any]:
     return dict(row)
 
 
+def normalize_address(value: str) -> str:
+    return value.strip().lower()
+
+
 class EmailStore:
     """PostgreSQL persistence for email accounts, aliases, messages and OTP records."""
 
@@ -38,12 +42,18 @@ class EmailStore:
 
     async def check_schema(self) -> None:
         async with await self.connect() as connection:
-            await connection.execute(
-                "SELECT email_accounts.id FROM email_accounts LIMIT 0"
-            )
-            await connection.execute(
-                "SELECT gmail_oauth_credentials.id FROM gmail_oauth_credentials LIMIT 0"
-            )
+            for table in (
+                "email_accounts",
+                "email_aliases",
+                "email_messages",
+                "otp_records",
+                "gmail_oauth_credentials",
+            ):
+                await connection.execute(f"SELECT id FROM {table} LIMIT 0")
+
+    async def ping(self) -> None:
+        async with await self.connect() as connection:
+            await connection.execute("SELECT 1")
 
     async def save_gmail_credentials(
         self,
@@ -51,6 +61,7 @@ class EmailStore:
         encrypted_tokens: str,
     ) -> dict[str, Any]:
         """Persist an encrypted Gmail token payload for this owner."""
+        normalized = normalize_address(email)
         async with await self.connect() as connection:
             cursor = await connection.execute(
                 """
@@ -64,7 +75,7 @@ class EmailStore:
                 RETURNING id, owner_id, email, encrypted_tokens,
                           created_at, updated_at
                 """,
-                (uuid.uuid4(), self.owner_id, email, encrypted_tokens),
+                (uuid.uuid4(), self.owner_id, normalized, encrypted_tokens),
             )
             row = await cursor.fetchone()
             if row is None:
@@ -76,29 +87,31 @@ class EmailStore:
         email: str,
     ) -> dict[str, Any] | None:
         """Retrieve encrypted Gmail credentials belonging to this owner."""
+        normalized = normalize_address(email)
         async with await self.connect() as connection:
             cursor = await connection.execute(
                 """
                 SELECT id, owner_id, email, encrypted_tokens,
                        created_at, updated_at
                 FROM gmail_oauth_credentials
-                WHERE owner_id = %s AND email = %s
+                WHERE owner_id = %s AND lower(email) = %s
                 """,
-                (self.owner_id, email),
+                (self.owner_id, normalized),
             )
             row = await cursor.fetchone()
             return dict(row) if row else None
 
     async def delete_gmail_credentials(self, email: str) -> bool:
         """Delete Gmail credentials belonging to this owner."""
+        normalized = normalize_address(email)
         async with await self.connect() as connection:
             cursor = await connection.execute(
                 """
                 DELETE FROM gmail_oauth_credentials
-                WHERE owner_id = %s AND email = %s
+                WHERE owner_id = %s AND lower(email) = %s
                 RETURNING id
                 """,
-                (self.owner_id, email),
+                (self.owner_id, normalized),
             )
             return cursor.fetchone() is not None
 
@@ -109,6 +122,7 @@ class EmailStore:
         owner_id: int,
         credentials_ref: str | None = None,
     ) -> dict[str, Any]:
+        normalized = normalize_address(email)
         async with await self.connect() as connection:
             cursor = await connection.execute(
                 """
@@ -118,7 +132,7 @@ class EmailStore:
                 ON CONFLICT (owner_id, email) DO NOTHING
                 RETURNING id, owner_id, provider, email, credentials_ref
                 """,
-                (uuid.uuid4(), owner_id, provider, email, credentials_ref),
+                (uuid.uuid4(), owner_id, provider, normalized, credentials_ref),
             )
             row = await cursor.fetchone()
             if row is None:
@@ -126,12 +140,12 @@ class EmailStore:
                     """
                     SELECT id, owner_id, provider, email, credentials_ref
                     FROM email_accounts
-                    WHERE owner_id = %s AND email = %s
+                    WHERE owner_id = %s AND lower(email) = %s
                     """,
-                    (owner_id, email),
+                    (owner_id, normalized),
                 )
                 row = await cursor.fetchone()
-            return as_account(row)
+            return as_account(row) if row else None
 
     async def get_account(self, account_id: str) -> dict[str, Any] | None:
         async with await self.connect() as connection:
@@ -163,6 +177,7 @@ class EmailStore:
         account_id: str,
         alias: str,
     ) -> dict[str, Any] | None:
+        normalized = normalize_address(alias)
         async with await self.connect() as connection:
             cursor = await connection.execute(
                 """
@@ -171,7 +186,7 @@ class EmailStore:
                 ON CONFLICT (account_id, alias) DO NOTHING
                 RETURNING id, account_id, alias
                 """,
-                (uuid.uuid4(), account_id, alias),
+                (uuid.uuid4(), account_id, normalized),
             )
             row = await cursor.fetchone()
             if row is None:
@@ -179,9 +194,9 @@ class EmailStore:
                     """
                     SELECT id, account_id, alias
                     FROM email_aliases
-                    WHERE account_id = %s AND alias = %s
+                    WHERE account_id = %s AND lower(alias) = %s
                     """,
-                    (account_id, alias),
+                    (account_id, normalized),
                 )
                 row = await cursor.fetchone()
             return as_account(row) if row else None
@@ -203,23 +218,24 @@ class EmailStore:
         account = await self.get_account(account_id)
         if account is None:
             return []
-        addresses = [account["email"]]
+        addresses = [normalize_address(account["email"])]
         aliases = await self.list_aliases(account_id)
-        addresses.extend(a["alias"] for a in aliases)
+        addresses.extend(normalize_address(a["alias"]) for a in aliases)
         return addresses
 
     async def find_account_by_address(
         self,
         address: str,
     ) -> dict[str, Any] | None:
+        normalized = normalize_address(address)
         async with await self.connect() as connection:
             cursor = await connection.execute(
                 """
                 SELECT id, owner_id, provider, email, credentials_ref
                 FROM email_accounts
-                WHERE email = %s
+                WHERE owner_id = %s AND lower(email) = %s
                 """,
-                (address,),
+                (self.owner_id, normalized),
             )
             row = await cursor.fetchone()
             if row is None:
@@ -229,9 +245,9 @@ class EmailStore:
                            a.credentials_ref
                     FROM email_aliases al
                     JOIN email_accounts a ON a.id = al.account_id
-                    WHERE al.alias = %s
+                    WHERE a.owner_id = %s AND lower(al.alias) = %s
                     """,
-                    (address,),
+                    (self.owner_id, normalized),
                 )
                 row = await cursor.fetchone()
             return as_account(row) if row else None
@@ -246,6 +262,7 @@ class EmailStore:
         recipient: str,
         received_at: datetime,
     ) -> dict[str, Any]:
+        received_at = received_at or datetime.now(timezone.utc)
         async with await self.connect() as connection:
             cursor = await connection.execute(
                 """
@@ -320,15 +337,16 @@ class EmailStore:
 
     async def expire_otps(self, account_id: str, recipient: str) -> int:
         """Mark stale pending OTP rows as expired so a new OTP can be recorded."""
+        normalized = normalize_address(recipient)
         async with await self.connect() as connection:
             cursor = await connection.execute(
                 """
                 UPDATE otp_records
                 SET status = 'expired'
-                WHERE account_id = %s AND recipient = %s
+                WHERE account_id = %s AND lower(recipient) = %s
                   AND status = 'pending' AND expires_at <= now()
                 """,
-                (account_id, recipient),
+                (account_id, normalized),
             )
             return cursor.rowcount
 
@@ -342,6 +360,7 @@ class EmailStore:
         subject: str | None = None,
         recipient: str | None = None,
     ) -> dict[str, Any]:
+        normalized_recipient = normalize_address(recipient) if recipient else None
         async with await self.connect() as connection:
             cursor = await connection.execute(
                 """
@@ -354,7 +373,7 @@ class EmailStore:
                 """,
                 (
                     uuid.uuid4(), account_id, message_id, otp_hash,
-                    expires_at, sender, subject, recipient,
+                    expires_at, sender, subject, normalized_recipient,
                 ),
             )
             row = await cursor.fetchone()
@@ -367,18 +386,19 @@ class EmailStore:
         now: datetime | None = None,
     ) -> dict[str, Any] | None:
         now = now or datetime.now(timezone.utc)
+        normalized = normalize_address(recipient)
         async with await self.connect() as connection:
             cursor = await connection.execute(
                 """
                 SELECT id, account_id, message_id, otp_hash, expires_at,
                        sender, subject, recipient
                 FROM otp_records
-                WHERE account_id = %s AND recipient = %s
+                WHERE account_id = %s AND lower(recipient) = %s
                   AND status = 'pending' AND expires_at > %s
                 ORDER BY created_at DESC
                 LIMIT 1
                 """,
-                (account_id, recipient, now),
+                (account_id, normalized, now),
             )
             row = await cursor.fetchone()
             return as_otp(row) if row else None
@@ -398,19 +418,22 @@ class EmailStore:
     async def delete_account(self, account_id: str) -> bool:
         async with await self.connect() as connection:
             cursor = await connection.execute(
-                "DELETE FROM email_accounts WHERE id = %s RETURNING id",
-                (account_id,),
+                "DELETE FROM email_accounts WHERE id = %s AND owner_id = %s RETURNING id",
+                (account_id, self.owner_id),
             )
             return cursor.fetchone() is not None
 
     async def delete_alias(self, account_id: str, alias: str) -> bool:
+        normalized = normalize_address(alias)
         async with await self.connect() as connection:
             cursor = await connection.execute(
                 """
                 DELETE FROM email_aliases
-                WHERE account_id = %s AND alias = %s
+                WHERE account_id IN (
+                    SELECT id FROM email_accounts WHERE id = %s AND owner_id = %s
+                ) AND lower(alias) = %s
                 RETURNING id
                 """,
-                (account_id, alias),
+                (account_id, self.owner_id, normalized),
             )
             return cursor.fetchone() is not None
